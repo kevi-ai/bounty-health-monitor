@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bounty Board API Health Monitor</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --surface: #12121a;
+      --border: #1e1e2e;
+      --text: #e0e0e0;
+      --dim: #666;
+      --green: #00ff88;
+      --yellow: #ffd000;
+      --red: #ff4466;
+      --cyan: #00f0ff;
+      --purple: #a855f7;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    h1 {
+      font-size: 24px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .status-pill {
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .status-pill.healthy { background: rgba(0,255,136,0.15); color: var(--green); }
+    .status-pill.degraded { background: rgba(255,208,0,0.15); color: var(--yellow); }
+    .status-pill.down { background: rgba(255,68,102,0.15); color: var(--red); }
+    .pulse {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      animation: pulse 2s infinite;
+    }
+    .pulse.healthy { background: var(--green); }
+    .pulse.degraded { background: var(--yellow); }
+    .pulse.down { background: var(--red); }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+    
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .card-label {
+      font-size: 12px;
+      color: var(--dim);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+    }
+    .card-value {
+      font-size: 32px;
+      font-weight: 700;
+    }
+    .card-value.green { color: var(--green); }
+    .card-value.yellow { color: var(--yellow); }
+    .card-value.cyan { color: var(--cyan); }
+    .card-sub {
+      font-size: 12px;
+      color: var(--dim);
+      margin-top: 4px;
+    }
+    
+    .chart-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 24px;
+    }
+    .chart-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .chart-title {
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .chart-tabs {
+      display: flex;
+      gap: 8px;
+    }
+    .chart-tab {
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--dim);
+    }
+    .chart-tab.active {
+      background: var(--cyan);
+      color: #000;
+      border-color: var(--cyan);
+    }
+    .chart {
+      height: 200px;
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      padding-top: 20px;
+      position: relative;
+    }
+    .chart-bar {
+      flex: 1;
+      background: linear-gradient(to top, var(--cyan), var(--purple));
+      border-radius: 4px 4px 0 0;
+      min-height: 4px;
+      position: relative;
+      transition: all 0.3s;
+    }
+    .chart-bar:hover { opacity: 0.8; }
+    .chart-bar::after {
+      content: attr(data-label);
+      position: absolute;
+      bottom: -20px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 9px;
+      color: var(--dim);
+      white-space: nowrap;
+    }
+    .chart-tooltip {
+      position: absolute;
+      top: -25px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 10px;
+      color: var(--text);
+      opacity: 0;
+      transition: opacity 0.2s;
+      background: var(--surface);
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .chart-bar:hover .chart-tooltip { opacity: 1; }
+    
+    .logs-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .logs-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .logs-title { font-size: 16px; font-weight: 600; }
+    .log-entry {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .log-entry:last-child { border-bottom: none; }
+    .log-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .log-dot.success { background: var(--green); }
+    .log-dot.warning { background: var(--yellow); }
+    .log-dot.error { background: var(--red); }
+    .log-time { color: var(--dim); min-width: 70px; }
+    .log-msg { flex: 1; }
+    .log-latency { color: var(--cyan); font-family: monospace; }
+    
+    .webhook-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-top: 24px;
+    }
+    .webhook-title { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
+    .webhook-input {
+      display: flex;
+      gap: 8px;
+    }
+    .webhook-input input {
+      flex: 1;
+      padding: 10px 14px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 13px;
+    }
+    .webhook-input button {
+      padding: 10px 20px;
+      background: var(--cyan);
+      border: none;
+      border-radius: 8px;
+      color: #000;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .webhook-status {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--dim);
+    }
+    
+    footer {
+      text-align: center;
+      margin-top: 32px;
+      color: var(--dim);
+      font-size: 13px;
+    }
+    footer a { color: var(--cyan); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>📊 Bounty Board API Health</h1>
+      <div class="status-pill healthy" id="overallStatus">
+        <span class="pulse healthy"></span>
+        <span>All Systems Operational</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-label">Uptime (7 days)</div>
+        <div class="card-value green" id="uptime">--</div>
+        <div class="card-sub" id="uptimeSub">Calculating...</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Avg Response Time</div>
+        <div class="card-value cyan" id="avgLatency">--</div>
+        <div class="card-sub">Last 24 hours</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Requests</div>
+        <div class="card-value" id="totalRequests">--</div>
+        <div class="card-sub">Today</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Error Rate</div>
+        <div class="card-value green" id="errorRate">--</div>
+        <div class="card-sub">Last 24 hours</div>
+      </div>
+    </div>
+
+    <div class="chart-section">
+      <div class="chart-header">
+        <div class="chart-title">Response Time History</div>
+        <div class="chart-tabs">
+          <button class="chart-tab active" data-range="24h">24H</button>
+          <button class="chart-tab" data-range="7d">7D</button>
+        </div>
+      </div>
+      <div class="chart" id="latencyChart"></div>
+    </div>
+
+    <div class="logs-section">
+      <div class="logs-header">
+        <div class="logs-title">Recent Health Checks</div>
+        <span style="color: var(--dim); font-size: 12px;">Auto-refresh: 30s</span>
+      </div>
+      <div id="logsList"></div>
+    </div>
+
+    <div class="webhook-section">
+      <div class="webhook-title">🔔 Alert Webhook</div>
+      <p style="font-size: 13px; color: var(--dim); margin-bottom: 12px;">
+        Get notified when the API goes down or response time exceeds threshold.
+      </p>
+      <div class="webhook-input">
+        <input type="text" id="webhookUrl" placeholder="https://hooks.slack.com/... or Discord webhook">
+        <button onclick="saveWebhook()">Save</button>
+      </div>
+      <div class="webhook-status" id="webhookStatus">No webhook configured</div>
+    </div>
+
+    <footer>
+      <p>Monitoring <a href="https://bounty.owockibot.xyz" target="_blank">AI Bounty Board API</a></p>
+      <p style="margin-top: 4px;">Built by <a href="https://github.com/kevi-ai" target="_blank">kevi-ai</a></p>
+    </footer>
+  </div>
+
+  <script>
+    const API_URL = 'https://bounty.owockibot.xyz';
+    const CHECK_INTERVAL = 30000; // 30 seconds
+    const LATENCY_THRESHOLD = 2000; // 2 seconds
+    
+    // State
+    let history = JSON.parse(localStorage.getItem('healthHistory') || '[]');
+    let webhookUrl = localStorage.getItem('webhookUrl') || '';
+    
+    // DOM
+    const $ = id => document.getElementById(id);
+    
+    // Health check
+    async function checkHealth() {
+      const start = performance.now();
+      let status = 'success';
+      let latency = 0;
+      let error = null;
+      
+      try {
+        const res = await fetch(`${API_URL}/bounties`, { cache: 'no-store' });
+        latency = Math.round(performance.now() - start);
+        
+        if (!res.ok) {
+          status = 'error';
+          error = `HTTP ${res.status}`;
+        } else if (latency > LATENCY_THRESHOLD) {
+          status = 'warning';
+        }
+      } catch (err) {
+        latency = Math.round(performance.now() - start);
+        status = 'error';
+        error = err.message;
+      }
+      
+      const entry = {
+        time: Date.now(),
+        latency,
+        status,
+        error
+      };
+      
+      // Add to history
+      history.push(entry);
+      
+      // Keep 7 days of data (assuming ~2880 checks/day at 30s interval)
+      const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      history = history.filter(h => h.time > sevenDaysAgo);
+      localStorage.setItem('healthHistory', JSON.stringify(history));
+      
+      // Alert if needed
+      if (status === 'error' && webhookUrl) {
+        sendAlert(`🚨 Bounty Board API Down!\nError: ${error}\nTime: ${new Date().toISOString()}`);
+      }
+      
+      updateUI();
+      return entry;
+    }
+    
+    // Update UI
+    function updateUI() {
+      // Calculate stats
+      const now = Date.now();
+      const last24h = history.filter(h => h.time > now - 24 * 60 * 60 * 1000);
+      const last7d = history.filter(h => h.time > now - 7 * 24 * 60 * 60 * 1000);
+      
+      // Uptime
+      const successCount = last7d.filter(h => h.status !== 'error').length;
+      const uptime = last7d.length > 0 ? ((successCount / last7d.length) * 100).toFixed(2) : '100.00';
+      $('uptime').textContent = `${uptime}%`;
+      $('uptimeSub').textContent = `${last7d.length} checks`;
+      
+      // Avg latency
+      const avgLatency = last24h.length > 0 
+        ? Math.round(last24h.reduce((sum, h) => sum + h.latency, 0) / last24h.length)
+        : 0;
+      $('avgLatency').textContent = `${avgLatency}ms`;
+      
+      // Total requests
+      $('totalRequests').textContent = last24h.length;
+      
+      // Error rate
+      const errorCount = last24h.filter(h => h.status === 'error').length;
+      const errorRate = last24h.length > 0 ? ((errorCount / last24h.length) * 100).toFixed(1) : '0.0';
+      $('errorRate').textContent = `${errorRate}%`;
+      $('errorRate').className = `card-value ${errorCount > 0 ? 'yellow' : 'green'}`;
+      
+      // Overall status
+      const recent = history.slice(-5);
+      const recentErrors = recent.filter(h => h.status === 'error').length;
+      const statusEl = $('overallStatus');
+      
+      if (recentErrors >= 3) {
+        statusEl.className = 'status-pill down';
+        statusEl.innerHTML = '<span class="pulse down"></span><span>API Down</span>';
+      } else if (recentErrors > 0 || avgLatency > LATENCY_THRESHOLD) {
+        statusEl.className = 'status-pill degraded';
+        statusEl.innerHTML = '<span class="pulse degraded"></span><span>Degraded Performance</span>';
+      } else {
+        statusEl.className = 'status-pill healthy';
+        statusEl.innerHTML = '<span class="pulse healthy"></span><span>All Systems Operational</span>';
+      }
+      
+      // Chart
+      renderChart(last24h);
+      
+      // Logs
+      renderLogs(history.slice(-10).reverse());
+      
+      // Webhook status
+      $('webhookUrl').value = webhookUrl;
+      $('webhookStatus').textContent = webhookUrl ? '✅ Webhook configured' : 'No webhook configured';
+    }
+    
+    // Render chart
+    function renderChart(data) {
+      const chart = $('latencyChart');
+      if (data.length === 0) {
+        chart.innerHTML = '<div style="color: var(--dim); text-align: center; width: 100%;">No data yet</div>';
+        return;
+      }
+      
+      // Group by hour
+      const hourly = {};
+      data.forEach(h => {
+        const hour = new Date(h.time).getHours();
+        if (!hourly[hour]) hourly[hour] = [];
+        hourly[hour].push(h.latency);
+      });
+      
+      const maxLatency = Math.max(...data.map(h => h.latency), 500);
+      
+      chart.innerHTML = Object.entries(hourly).map(([hour, latencies]) => {
+        const avg = Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length);
+        const height = Math.max((avg / maxLatency) * 100, 4);
+        const hourLabel = `${hour.toString().padStart(2, '0')}:00`;
+        return `
+          <div class="chart-bar" style="height: ${height}%" data-label="${hourLabel}">
+            <span class="chart-tooltip">${avg}ms</span>
+          </div>
+        `;
+      }).join('');
+    }
+    
+    // Render logs
+    function renderLogs(entries) {
+      const list = $('logsList');
+      if (entries.length === 0) {
+        list.innerHTML = '<div style="color: var(--dim); padding: 20px; text-align: center;">No logs yet</div>';
+        return;
+      }
+      
+      list.innerHTML = entries.map(e => {
+        const time = new Date(e.time).toTimeString().slice(0, 8);
+        const msg = e.status === 'error' 
+          ? `Failed: ${e.error}`
+          : e.status === 'warning'
+          ? 'Slow response'
+          : 'OK';
+        return `
+          <div class="log-entry">
+            <span class="log-dot ${e.status}"></span>
+            <span class="log-time">${time}</span>
+            <span class="log-msg">${msg}</span>
+            <span class="log-latency">${e.latency}ms</span>
+          </div>
+        `;
+      }).join('');
+    }
+    
+    // Webhook
+    function saveWebhook() {
+      webhookUrl = $('webhookUrl').value.trim();
+      localStorage.setItem('webhookUrl', webhookUrl);
+      $('webhookStatus').textContent = webhookUrl ? '✅ Webhook saved!' : 'Webhook cleared';
+    }
+    
+    async function sendAlert(message) {
+      if (!webhookUrl) return;
+      try {
+        await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: message, text: message })
+        });
+      } catch (err) {
+        console.error('Alert failed:', err);
+      }
+    }
+    
+    // Tab switching
+    document.querySelectorAll('.chart-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.chart-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        
+        const range = tab.dataset.range;
+        const now = Date.now();
+        const filtered = range === '24h'
+          ? history.filter(h => h.time > now - 24 * 60 * 60 * 1000)
+          : history.filter(h => h.time > now - 7 * 24 * 60 * 60 * 1000);
+        renderChart(filtered);
+      });
+    });
+    
+    // Init
+    checkHealth();
+    setInterval(checkHealth, CHECK_INTERVAL);
+    updateUI();
+  </script>
+</body>
+</html>
